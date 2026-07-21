@@ -1,0 +1,86 @@
+services:
+  app:
+    build:
+      context: .
+      dockerfile: docker/php/Dockerfile
+    container_name: laravel-rabbitmq-app
+    restart: unless-stopped
+    working_dir: /var/www/html
+    volumes:
+      - .:/var/www/html
+    depends_on:
+      - mysql
+      - rabbitmq
+    networks:
+      - laravel-rabbitmq
+
+  webserver:
+    image: nginx:stable-alpine
+    container_name: laravel-rabbitmq-nginx
+    restart: unless-stopped
+    ports:
+      - "8000:80"
+    volumes:
+      - .:/var/www/html
+      - ./docker/nginx/default.conf:/etc/nginx/conf.d/default.conf
+    depends_on:
+      - app
+    networks:
+      - laravel-rabbitmq
+
+  mysql:
+    image: mysql:8.0
+    container_name: laravel-rabbitmq-mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: ${DB_DATABASE:-laravel}
+      MYSQL_USER: ${DB_USERNAME:-laravel}
+      MYSQL_PASSWORD: ${DB_PASSWORD:-secret}
+      MYSQL_ROOT_PASSWORD: ${DB_PASSWORD:-secret}
+    ports:
+      - "3306:3306"
+    volumes:
+      - mysql-data:/var/lib/mysql
+    networks:
+      - laravel-rabbitmq
+
+  rabbitmq:
+    image: rabbitmq:3.13-management-alpine
+    container_name: laravel-rabbitmq-broker
+    restart: unless-stopped
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-guest}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-guest}
+      RABBITMQ_DEFAULT_VHOST: ${RABBITMQ_VHOST:-/}
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    volumes:
+      - rabbitmq-data:/var/lib/rabbitmq
+    networks:
+      - laravel-rabbitmq
+
+  queue-worker:
+    build:
+      context: .
+      dockerfile: docker/php/Dockerfile
+    container_name: laravel-rabbitmq-worker
+    restart: unless-stopped
+    working_dir: /var/www/html
+    command: php artisan queue:work rabbitmq --tries=3 --sleep=3
+    volumes:
+      - .:/var/www/html
+    depends_on:
+      - app
+      - rabbitmq
+      - mysql
+    networks:
+      - laravel-rabbitmq
+
+networks:
+  laravel-rabbitmq:
+    driver: bridge
+
+volumes:
+  mysql-data:
+  rabbitmq-data:
